@@ -1,0 +1,11 @@
+.vscode/
+__pycache__/
+*.pyc
+*.pth
+*.pt
+runs/
+logs/
+dataset/
+data/
+.DS_Store
+Thumbs.db
