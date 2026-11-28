@@ -1,0 +1,30 @@
+# === 数据（体积大，不提交）===
+data/
+
+# === Python ===
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# === 系统与编辑器 ===
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# === LaTeX 中间产物（只提交 .tex 与 report.pdf）===
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.nav
+*.snm
+*.vrb
+*.xdv

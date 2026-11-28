@@ -1,0 +1,31 @@
+# === 系统与编辑器 ===
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# === Python ===
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# === 大文件与数据 ===
+*.tar.gz
+*.pth
+*.pt
+runs/
+logs/
+dataset/
+data/
+
+# === LaTeX 中间产物 ===
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.synctex.gz

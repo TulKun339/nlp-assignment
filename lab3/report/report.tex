@@ -1,0 +1,330 @@
+% 这一行必须放在最开头，告诉编译器这是什么类型的文档，并且支持中文
+\documentclass[UTF8, 12pt]{ctexart}
+
+% 下面是导言区，用来引入宏包
+\usepackage{amsmath}  % 数学公式
+\usepackage{amssymb}  % 特殊符号
+\usepackage{graphicx} % 插入图片
+\usepackage{geometry} % 调整页边距
+\geometry{a4paper, left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm}
+
+\title{实验三报告：文本分类——朴素贝叶斯与逻辑回归}
+\author{赵振为 \quad 202311581273}
+\date{北京语言大学 \quad 自然语言处理（2026 秋）}
+
+% -----------------------------------------
+\begin{document}
+
+\maketitle
+
+% ==================== 第一部分：理论 ====================
+\section{第一部分 理论：朴素贝叶斯}
+
+\subsection{问题设定}
+
+给定表~\ref{tab:counts} 中的 6 篇文档，表内是 4 个情感词在各文档中的出现次数，最后一列为类别标签（\(+\) 表示正面，\(-\) 表示负面）。词表为 \(V = \{\text{good}, \text{poor}, \text{great}, \text{terrible}\}\)，故 \(|V| = 4\)。待分类句子为
+\begin{center}
+\textit{great characters and good acting, but terrible plot}
+\end{center}
+其中只有 \texttt{great}、\texttt{good}、\texttt{terrible} 在词表内，其余词（\texttt{characters}、\texttt{acting}、\texttt{but}、\texttt{plot}）按题目要求直接忽略。以下两小题均使用 \texttt{add-1} 平滑。
+
+\begin{table}[htbp]
+\centering
+\caption{文档-词频统计与类别标签}
+\label{tab:counts}
+\begin{tabular}{|c|c|c|c|c|c|}
+\hline
+文档 & good & poor & great & terrible & 标签 \\ \hline
+D1 & 2 & 1 & 3 & 0 & \(+\) \\ \hline
+D2 & 0 & 2 & 0 & 1 & \(-\) \\ \hline
+D3 & 1 & 3 & 0 & 0 & \(-\) \\ \hline
+D4 & 1 & 5 & 2 & 0 & \(-\) \\ \hline
+D5 & 3 & 0 & 3 & 0 & \(+\) \\ \hline
+D6 & 0 & 0 & 0 & 1 & \(-\) \\ \hline
+\end{tabular}
+\end{table}
+
+% ----------------------------------------------------------
+\subsection{(a) 多项式朴素贝叶斯}
+
+\subsubsection{先验概率}
+
+先验按文档数估计，与词频无关。正类文档为 D1、D5，负类文档为 D2、D3、D4、D6，因此
+\[
+P(+) = \frac{2}{6} = \frac{1}{3}, \qquad
+P(-) = \frac{4}{6} = \frac{2}{3}.
+\]
+
+\subsubsection{词频统计与平滑}
+
+多项式朴素贝叶斯的似然采用 \texttt{add-1} 平滑：
+\begin{equation}
+P(w \mid c) = \frac{\operatorname{count}(w, c) + 1}{\displaystyle\sum_{w' \in V} \operatorname{count}(w', c) + |V|},
+\label{eq:mnb}
+\end{equation}
+其中 \(\operatorname{count}(w, c)\) 是词 \(w\) 在类别 \(c\) 的所有文档中的总出现次数，分母为该类所有词的总计数加上 \(|V| = 4\)。
+
+先统计每个词在两类中的总计数，见表~\ref{tab:mnb-counts}。
+
+\begin{table}[htbp]
+\centering
+\caption{多项式朴素贝叶斯的类别词频统计}
+\label{tab:mnb-counts}
+\begin{tabular}{|c|c|c|}
+\hline
+词 & 正类计数 & 负类计数 \\ \hline
+good     & \(2 + 3 = 5\) & \(0 + 1 + 1 + 0 = 2\) \\ \hline
+poor     & \(1 + 0 = 1\) & \(2 + 3 + 5 + 0 = 10\) \\ \hline
+great    & \(3 + 3 = 6\) & \(0 + 0 + 2 + 0 = 2\) \\ \hline
+terrible & \(0 + 0 = 0\) & \(1 + 0 + 0 + 1 = 2\) \\ \hline
+合计     & \(12\)        & \(16\) \\ \hline
+\end{tabular}
+\end{table}
+
+由表~\ref{tab:mnb-counts}，平滑后的分母为正类 \(12 + 4 = 16\)，负类 \(16 + 4 = 20\)。代入式~\eqref{eq:mnb} 得
+\[
+\begin{aligned}
+P(\text{good} \mid +) &= \frac{5+1}{16} = \frac{6}{16} = \frac{3}{8}, &
+P(\text{poor} \mid +) &= \frac{1+1}{16} = \frac{2}{16} = \frac{1}{8},\\
+P(\text{great} \mid +) &= \frac{6+1}{16} = \frac{7}{16}, &
+P(\text{terrible} \mid +) &= \frac{0+1}{16} = \frac{1}{16},\\[4pt]
+P(\text{good} \mid -) &= \frac{2+1}{20} = \frac{3}{20}, &
+P(\text{poor} \mid -) &= \frac{10+1}{20} = \frac{11}{20},\\
+P(\text{great} \mid -) &= \frac{2+1}{20} = \frac{3}{20}, &
+P(\text{terrible} \mid -) &= \frac{2+1}{20} = \frac{3}{20}.
+\end{aligned}
+\]
+
+\subsubsection{预测}
+
+待分类句子在词表内只保留 \(3\) 个词，且各出现 \(1\) 次：\texttt{great}、\texttt{good}、\texttt{terrible}。按多项式模型，文档的类别得分为先验与各词似然的连乘（\texttt{poor} 未出现，不参与连乘）：
+\[
+\begin{aligned}
+P(+ \mid d) &\propto P(+) \, P(\text{great} \mid +) \, P(\text{good} \mid +) \, P(\text{terrible} \mid +)\\
+&= \frac{1}{3} \cdot \frac{7}{16} \cdot \frac{3}{8} \cdot \frac{1}{16}
+= \frac{21}{6144} = \frac{7}{2048} \approx 3.418 \times 10^{-3},\\
+P(- \mid d) &\propto P(-) \, P(\text{great} \mid -) \, P(\text{good} \mid -) \, P(\text{terrible} \mid -)\\
+&= \frac{2}{3} \cdot \frac{3}{20} \cdot \frac{3}{20} \cdot \frac{3}{20}
+= \frac{54}{24000} = \frac{9}{4000} = 2.250 \times 10^{-3}.
+\end{aligned}
+\]
+
+为避免连乘出现极小的数，改用对数得分比较：
+\[
+\ln P(+, d) = \ln\frac{7}{2048} = \ln 7 - \ln 2048 \approx 1.9459 - 7.6246 = -5.679,
+\]
+\[
+\ln P(-, d) = \ln\frac{9}{4000} = \ln 9 - \ln 4000 \approx 2.1972 - 8.2940 = -6.097.
+\]
+
+因为 \(-5.679 > -6.097\)，即正类得分更高，所以多项式朴素贝叶斯将句子预测为\textbf{正类（\(+\)）}。
+
+% ----------------------------------------------------------
+\subsection{(b) 二值化朴素贝叶斯}
+
+\subsubsection{二值化后的统计}
+
+二值化朴素贝叶斯把每篇文档中的词频截断到 \(1\)：同一个词在同一文档中无论出现几次都只记 \(1\) 次。二值化后的文档如下：
+\begin{itemize}
+    \item D1：\(\{\text{good}, \text{poor}, \text{great}\}\)；\quad D5：\(\{\text{good}, \text{great}\}\)；
+    \item D2：\(\{\text{poor}, \text{terrible}\}\)；\quad D3：\(\{\text{good}, \text{poor}\}\)；
+    \item D4：\(\{\text{good}, \text{poor}, \text{great}\}\)；\quad D6：\(\{\text{terrible}\}\)。
+\end{itemize}
+
+先验仍按文档数估计，与 (a) 相同：
+\[
+P(+) = \frac{1}{3}, \qquad P(-) = \frac{2}{3}.
+\]
+
+二值化后的类别计数见表~\ref{tab:bnb-counts}。
+
+\begin{table}[htbp]
+\centering
+\caption{二值化朴素贝叶斯的类别计数}
+\label{tab:bnb-counts}
+\begin{tabular}{|c|c|c|}
+\hline
+词 & 正类计数 & 负类计数 \\ \hline
+good     & \(1 + 1 = 2\) & \(0 + 1 + 1 + 0 = 2\) \\ \hline
+poor     & \(1 + 0 = 1\) & \(1 + 1 + 1 + 0 = 3\) \\ \hline
+great    & \(1 + 1 = 2\) & \(0 + 0 + 1 + 0 = 1\) \\ \hline
+terrible & \(0 + 0 = 0\) & \(1 + 0 + 0 + 1 = 2\) \\ \hline
+合计     & \(5\)         & \(8\) \\ \hline
+\end{tabular}
+\end{table}
+
+同样使用 \texttt{add-1} 平滑，分母为正类 \(5 + 4 = 9\)，负类 \(8 + 4 = 12\)。于是
+\[
+\begin{aligned}
+P(\text{good} \mid +) &= \frac{2+1}{9} = \frac{1}{3}, &
+P(\text{poor} \mid +) &= \frac{1+1}{9} = \frac{2}{9},\\
+P(\text{great} \mid +) &= \frac{2+1}{9} = \frac{1}{3}, &
+P(\text{terrible} \mid +) &= \frac{0+1}{9} = \frac{1}{9},\\[4pt]
+P(\text{good} \mid -) &= \frac{2+1}{12} = \frac{1}{4}, &
+P(\text{poor} \mid -) &= \frac{3+1}{12} = \frac{1}{3},\\
+P(\text{great} \mid -) &= \frac{1+1}{12} = \frac{1}{6}, &
+P(\text{terrible} \mid -) &= \frac{2+1}{12} = \frac{1}{4}.
+\end{aligned}
+\]
+
+\subsubsection{预测}
+
+待分类句子中的 3 个词各出现 \(1\) 次，二值化后同样各记 \(1\) 次，故
+\[
+\begin{aligned}
+P(+ \mid d) &\propto P(+) \, P(\text{great} \mid +) \, P(\text{good} \mid +) \, P(\text{terrible} \mid +)\\
+&= \frac{1}{3} \cdot \frac{1}{3} \cdot \frac{1}{3} \cdot \frac{1}{9}
+= \frac{1}{243} \approx 4.115 \times 10^{-3},\\
+P(- \mid d) &\propto P(-) \, P(\text{great} \mid -) \, P(\text{good} \mid -) \, P(\text{terrible} \mid -)\\
+&= \frac{2}{3} \cdot \frac{1}{6} \cdot \frac{1}{4} \cdot \frac{1}{4}
+= \frac{2}{288} = \frac{1}{144} \approx 6.944 \times 10^{-3}.
+\end{aligned}
+\]
+
+对数得分为
+\[
+\ln P(+, d) = -\ln 243 \approx -5.493, \qquad
+\ln P(-, d) = -\ln 144 \approx -4.970.
+\]
+
+因为 \(-4.970 > -5.493\)，即负类得分更高，所以二值化朴素贝叶斯将句子预测为\textbf{负类（\(-\)）}。
+
+\subsubsection{两个模型的比较}
+
+两个模型在同一句子上的预测不同：多项式模型判为 \(+\)，二值化模型判为 \(-\)。原因在于二值化去掉了“词出现多少次”这一信息，只保留“是否出现”。
+
+\begin{itemize}
+    \item \textbf{多项式模型更看重词频。}负类中 \texttt{poor} 共出现 \(10\) 次，平滑后的似然 \(11/20\) 明显偏高，但待分类句子并不含 \texttt{poor}；真正参与连乘的 \texttt{great}、\texttt{good}、\texttt{terrible} 中，正类在 \texttt{great}（\(7/16\) 对 \(3/20\)）和 \texttt{good}（\(3/8\) 对 \(3/20\)）上占优，只在 \texttt{terrible} 上略逊（\(1/16\) 对 \(3/20\)），综合后正类得分更高。多项式模型对词频敏感，因此长文档、重复出现的词会显著影响决策。
+    \item \textbf{二值化模型更看重“是否出现”。}它消除了重复计数的放大效应，每篇文档长度被压缩为该文档出现的不同词数，从而降低了长文档和高频词的支配作用。二值化后 \texttt{poor} 在 \(4\) 篇负类文档中出现 \(3\) 次，而 \texttt{great} 只出现 \(1\) 次，负类因此在“覆盖率”上占优，最终判为 \(-\)。
+\end{itemize}
+
+\textbf{哪个更好？}就情感分类这类任务而言，我认为二值化朴素贝叶斯通常更合适，尤其在短文本、词表较小或文档长度差异较大的场景。理由是：情感倾向主要由“某个情感词是否出现”决定，重复出现多次并不一定意味着情感更强（例如“terrible plot”与“terrible terrible plot”语义强度差别有限）；而多项式模型会把词频当作证据强度，容易被少数高频词和长文档带偏，且对文档长度更敏感。已有研究（如 Ng \& Jordan, 2002；Domingos \& Pazzani, 1997）也指出，在文本分类中二值化的朴素贝叶斯经常与多项式版本相当甚至更好。本题句子的后半句以 \texttt{but terrible plot} 收尾，转折后才是真正的评价重心，二值化给出的负类判断在语义上也更可信。
+
+不过这一结论并非绝对：如果词频本身确实携带有效信息（例如“非常非常差”比“差”更负面），多项式模型能利用这一信号；本实验只有 6 篇文档、1 个测试句，样本量过小，无法据此做出统计意义上的定论。更稳妥的做法是在真实数据上用开发集比较两种变体的表现。
+
+% ==================== 第二部分：编程 ====================
+\section{第二部分 编程：情感分析（逻辑回归）}
+
+\subsection{实现概述}
+
+代码分为三个文件：
+\begin{itemize}
+    \item \texttt{features.py}：读取数据，抽取 \texttt{unigram} 与 \texttt{bigram} 特征，并在训练集上建立下标映射；
+    \item \texttt{logistic\_regression.py}：从零实现带 $\ell_2$ 正则的逻辑回归（小批量 SGD）；
+    \item \texttt{run\_sentiment.py}：一键完成 2(a)、2(b)、2(c) 的训练、评估与作图。
+\end{itemize}
+
+\textbf{数据与特征。}训练集 6920 条、开发集 872 条，标签 1（正面）占 52.17\%，0（负面）占 47.83\%。每篇文档被表示为稀疏的“下标 $\rightarrow$ 计数”字典：\texttt{unigram} 特征名是单个词，\texttt{bigram} 特征名是两个相邻词用空格连接。词表只在训练集上建立，开发集中未在训练集出现的特征直接忽略，从而保证训练与开发使用同一套下标映射。
+
+\textbf{模型与训练。}逻辑回归的预测为
+\[
+\hat{y} = \sigma(w^{\top} x + b), \qquad \sigma(z) = \frac{1}{1 + e^{-z}},
+\]
+目标函数为负对数似然加 $\ell_2$ 正则：
+\[
+L = -\left[ y \log \hat{y} + (1 - y)\log(1 - \hat{y}) \right] + \lambda \|w\|^2 .
+\]
+对应的梯度为
+\[
+\nabla_w L = (\hat{y} - y)\,x + 2\lambda w, \qquad \nabla_b L = \hat{y} - y .
+\]
+训练采用小批量 SGD：批量大小 32，学习率 0.1，训练 30 轮，随机种子固定为 42。\texttt{sigmoid} 采用分段写法（$z \ge 0$ 时用 $1/(1+e^{-z})$，否则用 $e^{z}/(1+e^{z})$）以避免 $|z|$ 很大时 $\exp$ 溢出。
+
+\textbf{是否正则化偏置。}正则项只作用于权重 $w$，不作用于偏置 $b$。原因是 $b$ 只负责平移决策边界、控制正负类的基准比例，惩罚 $b$ 会把预测系统性地拉向某一类，反而引入偏差；$w$ 才决定各特征的相对贡献，是需要约束的对象。
+
+\subsection{(a) 无正则：unigram 与 bigram}
+
+两个模型相互独立，均不加重正则。结果见表~\ref{tab:lr-2a}。
+
+\begin{table}[htbp]
+\centering
+\caption{无正则逻辑回归在训练集与开发集上的准确率}
+\label{tab:lr-2a}
+\begin{tabular}{|l|c|c|c|}
+\hline
+模型 & 特征数 & 训练准确率 & 开发准确率 \\ \hline
+\texttt{unigram} & 14828 & 87.60\% & 76.95\% \\ \hline
+\texttt{bigram}  & 71525 & 96.42\% & 70.76\% \\ \hline
+\end{tabular}
+\end{table}
+
+由表~\ref{tab:lr-2a} 可见，\texttt{bigram} 模型在训练集上更高（96.42\% 对 87.60\%），但在开发集上反而更低（70.76\% 对 76.95\%），说明它明显\textbf{过拟合}。原因有三点：
+
+\begin{enumerate}
+    \item \texttt{bigram} 的特征空间大得多（71525 维对 14828 维），且极其稀疏。一篇约 20 个词的影评最多只有 19 个 \texttt{bigram}，大量词对在训练集中只出现一两次，对应的权重很容易记住训练样本的噪声。
+    \item 开发集中大量 \texttt{bigram} 在训练集里没有出现，按规则被忽略，导致开发样本的特征向量比训练样本更稀疏，“证据”变少，预测更不稳定。
+    \item 只用 \texttt{bigram} 时丢掉了单个词本身的信号。若一句话里的相邻词对大多未登录，模型几乎只能依靠偏置做判断。
+\end{enumerate}
+
+相比之下，\texttt{unigram} 特征在不同文档间反复出现，统计更充分，泛化更好。这说明在本数据规模下，特征不是越“长”越好：\texttt{bigram} 表达能力更强，但需要更多数据或更强的正则/特征裁剪才能发挥优势。
+
+\subsection{(b) $\ell_2$ 正则化}
+
+在 \texttt{unigram} 特征上扫描 $\lambda \in \{0, 10^{-2}, 10^{-1}, 1, 10\}$，结果见表~\ref{tab:lr-2b} 与图~\ref{fig:lambda-acc}。
+
+\begin{table}[htbp]
+\centering
+\caption{\texttt{unigram} 逻辑回归在不同 $\lambda$ 下的准确率}
+\label{tab:lr-2b}
+\begin{tabular}{|c|c|c|}
+\hline
+$\lambda$ & 训练准确率 & 开发准确率 \\ \hline
+0        & 87.60\% & 76.95\% \\ \hline
+$10^{-2}$ & 72.05\% & 71.67\% \\ \hline
+$10^{-1}$ & 60.03\% & 61.47\% \\ \hline
+$1$      & 51.14\% & 50.00\% \\ \hline
+$10$     & 47.93\% & 49.20\% \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{../sentiment/figures/lambda_acc.png}
+\caption{\texttt{unigram} 特征下训练集与开发集准确率随 $\lambda$ 的变化}
+\label{fig:lambda-acc}
+\end{figure}
+
+\textbf{观察到的现象。}由图~\ref{fig:lambda-acc} 与表~\ref{tab:lr-2b}：
+\begin{enumerate}
+    \item $\lambda = 0$ 时训练准确率 87.60\%、开发准确率 76.95\%，两者相差约 10.65 个百分点，存在一定过拟合。
+    \item 随着 $\lambda$ 增大，训练准确率单调下降（87.60\% $\rightarrow$ 72.05\% $\rightarrow$ 60.03\% $\rightarrow$ 51.14\% $\rightarrow$ 47.93\%），说明权重被持续压小、模型拟合能力下降。
+    \item 开发准确率同样单调下降（76.95\% $\rightarrow$ 71.67\% $\rightarrow$ 61.47\% $\rightarrow$ 50.00\% $\rightarrow$ 49.20\%）。$\lambda = 1$ 和 $\lambda = 10$ 时准确率已接近 50\%，而开发集正类占 50.92\%，说明模型基本退化为常数预测。
+    \item 补充实验 $\lambda = 10^{-3}$ 时训练准确率 84.83\%、开发准确率 77.75\%，开发准确率略高于 $\lambda = 0$。
+\end{enumerate}
+
+\textbf{是否符合预期？}部分符合。正则化确实起到了抑制过拟合的作用：训练准确率下降、训练集与开发集的差距缩小，符合“惩罚大权重、降低模型复杂度”的预期。但题设网格中没有任何一个 $\lambda$ 提升开发准确率，全部落在\textbf{过度正则化}一侧——真正的“甜点”在更小的 $\lambda$（约 $10^{-3}$）处，低于网格下界 $10^{-2}$。
+
+一个定量解释是：本实现每个小批量都施加一次 $2\lambda w$ 的收缩。每轮有 $\lceil 6920/32 \rceil = 217$ 次参数更新，30 轮共约 6510 次，权重每步近似乘以 $(1 - 2\eta\lambda)$（$\eta = 0.1$）。当 $\lambda = 10^{-2}$ 时，累计收缩因子约为 $(1 - 0.002)^{6510} \approx 2 \times 10^{-6}$，权重几乎被压到零；而 $\lambda = 10^{-3}$ 时约为 $(1 - 0.0002)^{6510} \approx 0.27$，收缩温和，才可能保留有效信号。因此，正则强度必须与数据规模、特征尺度以及优化步数相匹配，$\ell_2$ 并不是无条件有益。
+
+\subsection{(c) 改进方案：unigram + bigram 混合特征}
+
+\textbf{改动内容。}同时使用 \texttt{unigram} 与 \texttt{bigram} 特征，并可选地按最小词频 \texttt{min\_count} 裁剪稀有特征。具体地，将两类特征拼接到同一词表中训练一个逻辑回归；\texttt{min\_count} $=2$ 时丢弃训练集中只出现一次的 \texttt{bigram}。结果见表~\ref{tab:lr-2c}。
+
+\begin{table}[htbp]
+\centering
+\caption{混合特征与基线的对比（均无正则）}
+\label{tab:lr-2c}
+\begin{tabular}{|l|c|c|c|}
+\hline
+配置 & 特征数 & 训练准确率 & 开发准确率 \\ \hline
+\texttt{unigram}（基线） & 14828 & 87.60\% & 76.95\% \\ \hline
+\texttt{unigram}+\texttt{bigram}，\texttt{min\_count}=1 & 86353 & 96.97\% & 78.56\% \\ \hline
+\texttt{unigram}+\texttt{bigram}，\texttt{min\_count}=2 & 21080 & 92.90\% & 77.98\% \\ \hline
+\end{tabular}
+\end{table}
+
+\textbf{为什么有效。}\texttt{unigram} 提供稳定的单词级情感信号，\texttt{bigram} 补充局部搭配与上下文（例如否定结构“\texttt{not good}”、固定表达“\texttt{waste of}”），二者的错误并不完全重叠，因此混合后开发准确率从 76.95\% 提升到 78.56\%；即使把特征裁剪到 21080 维，仍有 77.98\%，说明去掉只出现一次的词对主要去除的是噪声，同时显著降低了维度与过拟合。
+
+\textbf{局限。}
+\begin{itemize}
+    \item 特征维度与训练开销明显增加（86353 维约为基线的 5.8 倍），30 轮训练更慢；
+    \item 提升幅度有限，且只在单个开发集上验证，未做显著性检验，也没有测试集；
+    \item 各特征配置共用同一组超参数（学习率、轮数），没有针对混合特征重新调参；若配合更合适的 $\lambda$ 或特征选择，仍有提升空间；
+    \item \texttt{bigram} 的稀疏问题依然存在，可进一步考虑回退、哈希或按信息增益筛选特征。
+\end{itemize}
+
+\subsection{复现方式}
+
+在 \texttt{lab3/sentiment} 目录下执行 \texttt{python run\_sentiment.py} 即可复现上述全部结果并重新生成图~\ref{fig:lambda-acc}；随机种子固定为 42，重复运行结果一致。
+
+\end{document}
