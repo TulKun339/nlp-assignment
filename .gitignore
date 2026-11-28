@@ -10,7 +10,7 @@ __pycache__/
 .venv/
 venv/
 
-# === 大文件与数据 (NLP课程通用) ===
+# === 大文件与数据 ===
 *.tar.gz
 *.pth
 *.pt
@@ -19,7 +19,7 @@ logs/
 dataset/
 data/
 
-# === LaTeX 中间产物 (lab1 特有) ===
+# === LaTeX 中间产物 ===
 *.aux
 *.log
 *.out
