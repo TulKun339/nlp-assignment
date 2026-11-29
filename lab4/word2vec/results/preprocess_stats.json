@@ -1,0 +1,70 @@
+{
+  "input": "C:\\_zhaozhenwei\\code\\nlp-assignment\\lab4\\data\\wikipedia-cn-20230720-filtered.json",
+  "output": "C:\\_zhaozhenwei\\code\\nlp-assignment\\lab4\\data\\corpus.txt",
+  "records": 254547,
+  "records_with_text": 254547,
+  "tokens": 82851002,
+  "unique_tokens": 1805406,
+  "min_count": 5,
+  "vocab_size": 415020,
+  "elapsed_seconds": 639.2,
+  "eval": {
+    "wordsim-240.txt": {
+      "total_pairs": 240,
+      "covered_pairs": 239,
+      "pair_coverage": 0.9958333333333333,
+      "unique_words": 327,
+      "covered_words": 326,
+      "word_coverage": 0.9969418960244648,
+      "oov_examples": [
+        "社会调查"
+      ]
+    },
+    "wordsim-297.txt": {
+      "total_pairs": 297,
+      "covered_pairs": 292,
+      "pair_coverage": 0.9831649831649831,
+      "unique_words": 383,
+      "covered_words": 377,
+      "word_coverage": 0.9843342036553525,
+      "oov_examples": [
+        "前情",
+        "日本人",
+        "美国人",
+        "OPEC",
+        "相似度",
+        "心签名"
+      ]
+    },
+    "COS960.txt": {
+      "total_pairs": 960,
+      "covered_pairs": 801,
+      "pair_coverage": 0.834375,
+      "unique_words": 1744,
+      "covered_words": 1560,
+      "word_coverage": 0.8944954128440367,
+      "oov_examples": [
+        "谨慎小心",
+        "枝丫",
+        "深情厚谊",
+        "深情厚意",
+        "普通老百姓",
+        "裤兜",
+        "遛弯",
+        "遛弯儿",
+        "倔犟",
+        "虚无飘渺",
+        "这几天",
+        "这些天",
+        "超出预期",
+        "超过预期",
+        "有些偏高",
+        "有点偏高",
+        "故技",
+        "故伎",
+        "汁水",
+        "做秀"
+      ]
+    }
+  }
+}

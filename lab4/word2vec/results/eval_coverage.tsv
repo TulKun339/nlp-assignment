@@ -1,0 +1,4 @@
+dataset	unique_words	covered_words	word_coverage	total_pairs	covered_pairs	pair_coverage
+wordsim-240.txt	327	326	0.9969	240	239	0.9958
+wordsim-297.txt	383	377	0.9843	297	292	0.9832
+COS960.txt	1744	1560	0.8945	960	801	0.8344

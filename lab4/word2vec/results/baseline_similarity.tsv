@@ -1,0 +1,4 @@
+dataset	total_pairs	covered_pairs	pair_coverage	unique_words	covered_words	word_coverage	spearman
+wordsim-240.txt	240	239	0.9958	327	326	0.9969	0.544814
+wordsim-297.txt	297	292	0.9832	383	377	0.9843	0.593213
+COS960.txt	960	801	0.8344	1744	1560	0.8945	0.449094

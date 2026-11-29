@@ -1,0 +1,248 @@
+% 这一行必须放在最开头，告诉编译器这是什么类型的文档，并且支持中文
+\documentclass[UTF8, 12pt]{ctexart}
+
+% 下面是导言区，用来引入宏包
+\usepackage{amsmath}  % 数学公式
+\usepackage{amssymb}  % 特殊符号，如 \mathbb
+\usepackage{geometry} % 调整页边距
+\geometry{a4paper, left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm}
+
+\title{实验四报告：词向量}
+\author{赵振为 \quad 202311581273}
+\date{北京语言大学 \quad 自然语言处理（2026 秋）}
+
+% -----------------------------------------
+\begin{document}
+
+\maketitle
+
+% ==================== 第一部分：理论 ====================
+\section{第一部分 理论：朴素 softmax 的梯度}
+
+\subsection{记号与约定}
+
+对一个训练对（中心词 \(t\)，上下文词 \(c\)），朴素 softmax 定义
+\begin{equation}
+P(k\mid t)=\frac{\exp(u_t\cdot v_k)}{\sum_{k'\in V}\exp(u_t\cdot v_{k'})},
+\qquad
+y=-\log P(c\mid t).
+\label{eq:softmax}
+\end{equation}
+把所有上下文向量按行堆成矩阵 \(V\in\mathbb{R}^{|V|\times d}\)，其第 \(k\) 行为 \(v_k^{\top}\)；记 \(\hat{y}\in\mathbb{R}^{|V|}\) 为预测分布，第 \(k\) 个分量为 \(P(k\mid t)\)；\(e_c\) 为第 \(c\) 个分量为 \(1\) 的 one-hot 向量。本文采用与向量微积分讲义一致的分母布局：标量对向量求导时，梯度与自变量同形（列向量）；标量对矩阵求导时，梯度与矩阵同形。
+
+式~\eqref{eq:softmax} 中的求和指标写作 \(k'\)，以免与待求导的 \(v_k\) 混淆。
+
+\subsection{(a) 对中心词向量 \(u_t\) 求导}
+
+\subsubsection{第一步：把 \(y\) 写成不含分式的形式}
+
+由对数商法则 \(\log(a/b)=\log a-\log b\) 以及 \(\log\exp(z)=z\)，有
+\begin{equation}
+y=-\log\frac{\exp(u_t\cdot v_c)}{\sum_{k\in V}\exp(u_t\cdot v_k)}
+=-\left[u_t\cdot v_c-\log\sum_{k\in V}\exp(u_t\cdot v_k)\right]
+=-u_t\cdot v_c+\log\sum_{k\in V}\exp(u_t\cdot v_k).
+\label{eq:yexpanded}
+\end{equation}
+这一步只使用了对数的性质，没有作任何近似。
+
+\subsubsection{第二步：第一项的梯度}
+
+由内积对第一个自变量的线性性，即向量微积分中的 \(\partial(a\cdot x)/\partial x=a\)，并注意 \(v_c\) 与 \(u_t\) 无关，
+\begin{equation}
+\frac{\partial}{\partial u_t}\left(-u_t\cdot v_c\right)=-v_c .
+\end{equation}
+这里用到的是\textbf{线性法则}（常数倍与可加性）以及\textbf{内积的梯度公式}。
+
+\subsubsection{第三步：对数—求和项的梯度}
+
+对第二项使用\textbf{链式法则}。令
+\begin{equation}
+z(u_t)=\sum_{k\in V}\exp(u_t\cdot v_k),
+\qquad
+g(z)=\log z,
+\end{equation}
+则该项为 \(g\big(z(u_t)\big)\)，且
+\begin{equation}
+\frac{\partial g}{\partial u_t}=\frac{dg}{dz}\,\frac{\partial z}{\partial u_t}=\frac{1}{z}\,\frac{\partial z}{\partial u_t},
+\end{equation}
+其中 \(\frac{dg}{dz}=1/z\) 是\textbf{对数函数的导数}。对 \(z\) 使用\textbf{求和法则}，再对每一项使用\textbf{链式法则}（外层为指数函数，内层为内积）：
+\begin{equation}
+\frac{\partial z}{\partial u_t}
+=\sum_{k\in V}\frac{\partial}{\partial u_t}\exp(u_t\cdot v_k)
+=\sum_{k\in V}\exp(u_t\cdot v_k)\,\frac{\partial (u_t\cdot v_k)}{\partial u_t}
+=\sum_{k\in V}\exp(u_t\cdot v_k)\,v_k .
+\end{equation}
+这里用了 \(\frac{d}{dz}e^{z}=e^{z}\) 与 \(\partial(u_t\cdot v_k)/\partial u_t=v_k\)。代回得
+\begin{equation}
+\frac{\partial}{\partial u_t}\log\sum_{k\in V}\exp(u_t\cdot v_k)
+=\frac{1}{\sum_{k\in V}\exp(u_t\cdot v_k)}\sum_{k\in V}\exp(u_t\cdot v_k)\,v_k
+=\sum_{k\in V}P(k\mid t)\,v_k .
+\end{equation}
+
+\subsubsection{第四步：合并}
+
+将第二步与第三步相加，即得讲义第 34 页的结果：
+\begin{equation}
+\boxed{\;\frac{\partial y}{\partial u_t}=-v_c+\sum_{k\in V}P(k\mid t)\,v_k\;}
+\label{eq:grad-ut}
+\end{equation}
+
+\subsubsection{矩阵形式}
+
+利用 \(v_c=V^{\top}e_c\) 以及 \(\sum_{k\in V}P(k\mid t)v_k=V^{\top}\hat{y}\)，式~\eqref{eq:grad-ut} 可写成
+\begin{equation}
+\frac{\partial y}{\partial u_t}=V^{\top}\left(\hat{y}-e_c\right).
+\end{equation}
+形状检查：\(V^{\top}\) 为 \(d\times|V|\)，\(\hat{y}-e_c\) 为 \(|V|\times 1\)，相乘得到 \(d\times 1\)，与 \(u_t\) 同形，符合分母布局。等价地，也可写成
+\begin{equation}
+\frac{\partial y}{\partial u_t}=\sum_{k\in V}\left(P(k\mid t)-\mathbf{1}[k=c]\right)v_k,
+\end{equation}
+其中 \(\mathbf{1}[\cdot]\) 为指示函数。
+
+\subsection{(b) 对上下文向量 \(v_k\) 求导}
+
+\subsubsection{(i) 第一项只在 \(k=c\) 时有贡献}
+
+由式~\eqref{eq:yexpanded}，\(y\) 中只有第一项 \(-u_t\cdot v_c\) 显式含某个上下文向量。矩阵 \(V\) 的各行 \(v_k\)（\(k\in V\)）是彼此独立的变量，因此对固定的 \(k\)：
+\begin{equation}
+\frac{\partial}{\partial v_k}\left(-u_t\cdot v_c\right)=
+\begin{cases}
+-u_t, & k=c,\\[2pt]
+0, & k\ne c.
+\end{cases}
+\end{equation}
+当 \(k=c\) 时，使用内积对第二个自变量的线性性 \(\partial(u\cdot x)/\partial x=u\)；当 \(k\ne c\) 时，\(-u_t\cdot v_c\) 与 \(v_k\) 无关，故导数为零。这一项可统一记为 \(-\mathbf{1}[k=c]\,u_t\)。
+
+\subsubsection{(ii) 对数项：外层函数与内层函数}
+
+对
+\begin{equation}
+L(v_k)=\log\Big(\sum_{k'\in V}\exp(u_t\cdot v_{k'})\Big)
+\end{equation}
+使用链式法则，明确区分：
+\begin{itemize}
+\item \textbf{外层函数} \(g(s)=\log s\)，其导数 \(g'(s)=1/s\)；
+\item \textbf{内层函数} \(s(v_k)=\sum_{k'\in V}\exp(u_t\cdot v_{k'})\)。
+\end{itemize}
+于是
+\begin{equation}
+\frac{\partial L}{\partial v_k}=\frac{1}{s}\,\frac{\partial s}{\partial v_k}.
+\end{equation}
+在内层求和中，对 \(v_k\) 求偏导时只有 \(k'=k\) 的那一项含有 \(v_k\)，其余各项视为常数（由求和法则其导数为零）：
+\begin{equation}
+\frac{\partial s}{\partial v_k}
+=\frac{\partial}{\partial v_k}\exp(u_t\cdot v_k)
+=\exp(u_t\cdot v_k)\,\frac{\partial(u_t\cdot v_k)}{\partial v_k}
+=\exp(u_t\cdot v_k)\,u_t .
+\end{equation}
+第二次使用了链式法则（外层为 \(e^{(\cdot)}\)，内层为内积）以及内积梯度 \(\partial(u_t\cdot v_k)/\partial v_k=u_t\)。因此
+\begin{equation}
+\frac{\partial L}{\partial v_k}
+=\frac{\exp(u_t\cdot v_k)}{\sum_{k'\in V}\exp(u_t\cdot v_{k'})}\,u_t
+=P(k\mid t)\,u_t .
+\end{equation}
+
+\subsubsection{(iii) 合并两种情况与矩阵形式}
+
+把 (i) 与 (ii) 相加，并用指示函数合并：
+\begin{equation}
+\frac{\partial y}{\partial v_k}
+=-\mathbf{1}[k=c]\,u_t+P(k\mid t)\,u_t
+=\left(P(k\mid t)-\mathbf{1}[k=c]\right)u_t,
+\end{equation}
+即
+\begin{equation}
+\frac{\partial y}{\partial v_k}=
+\begin{cases}
+\left(P(c\mid t)-1\right)u_t, & k=c,\\[2pt]
+P(k\mid t)\,u_t, & k\ne c.
+\end{cases}
+\end{equation}
+对矩阵 \(V\) 求导时，因 \(V\) 的第 \(k\) 行是 \(v_k^{\top}\)，其第 \(k\) 行梯度为上式的转置 \(\left(P(k\mid t)-\mathbf{1}[k=c]\right)u_t^{\top}\)。把各行堆叠起来：
+\begin{equation}
+\frac{\partial y}{\partial V}
+=\left(\hat{y}-e_c\right)u_t^{\top}\in\mathbb{R}^{|V|\times d}.
+\end{equation}
+形状检查：\(\hat{y}-e_c\) 为 \(|V|\times 1\)，\(u_t^{\top}\) 为 \(1\times d\)，外积为 \(|V|\times d\)，与 \(V\) 同形。
+
+\subsection{(c) 理解梯度}
+
+\subsubsection{(i) “期望减去观测”}
+
+式~\eqref{eq:grad-ut} 可改写为
+\begin{equation}
+\frac{\partial y}{\partial u_t}
+=\underbrace{\sum_{k\in V}P(k\mid t)\,v_k}_{\text{期望}}
+-\underbrace{v_c}_{\text{观测}} .
+\end{equation}
+\begin{itemize}
+\item \textbf{观测}是 \(v_c\)：训练对中真正出现的上下文词 \(c\) 的向量，是一个固定的事实。
+\item \textbf{期望}是 \(\sum_{k\in V}P(k\mid t)v_k=\mathbb{E}_{k\sim P(\cdot\mid t)}[v_k]\)：以模型当前预测的分布 \(P(\cdot\mid t)\) 为权重，对\textbf{整个词表}的上下文向量求加权平均。求期望的对象是“模型认为邻近词是 \(k\) 的概率”，而不是训练数据的经验分布。
+\end{itemize}
+因此梯度表示“模型当前期望看到的上下文向量”与“实际观测到的上下文向量”之差：模型把概率质量放到错误的词上时梯度就大，预测越接近真相梯度越小。
+
+\textbf{梯度何时为零？} 当且仅当该加权平均恰好等于 \(v_c\)。由于 \(v_c\) 本身是这些向量之一，在词向量互不相同的一般位置（general position）下，这要求分布退化，即 \(P(c\mid t)=1\)（全部概率质量集中在真实词上），此时 \(\hat{y}=e_c\)，式 \(V^{\top}(\hat{y}-e_c)=0\) 成立。特殊地，若所有 \(v_k\) 相同，则任意分布下梯度都为零，但这是无意义的退化参数化，随机初始化不会落入。对 (b) 而言，\(k\ne c\) 时 softmax 下 \(P(k\mid t)>0\)，故这些行总不为零；目标行也仅在 \(P(c\mid t)=1\) 时为零。
+
+\textbf{实际训练能达到吗？} 一般不能精确达到。\(P(c\mid t)=1\) 要求
+\begin{equation}
+u_t\cdot v_c-\log\sum_{k'\in V}\exp(u_t\cdot v_{k'})\to 0,
+\end{equation}
+即真实词的对数几率相对其他所有词趋于无穷，需要向量范数无限增大；而维度 \(d\) 有限、同一个中心词在语料中对应许多不同上下文（目标本身相互冲突）、词向量又被其他训练对共享，这些都使似然存在上界。因此梯度只会在训练中逐渐变小，不会严格等于零；实际训练靠“更新量足够小”或验证集来停止。这也解释了词向量训练通常需要多轮迭代，且训练损失不可能降到零。
+
+\subsubsection{(ii) 一步梯度下降的影响}
+
+固定 \(u_t\)，只对 \(v_c\) 做一步梯度下降，学习率为 \(\eta>0\)。由 (b)：
+\begin{equation}
+v_c^{+}=v_c-\eta\frac{\partial y}{\partial v_c}
+=v_c-\eta\left(P(c\mid t)-1\right)u_t
+=v_c+\eta\left(1-P(c\mid t)\right)u_t .
+\end{equation}
+两边与 \(u_t\) 作内积：
+\begin{equation}
+u_t\cdot v_c^{+}
+=u_t\cdot v_c+\eta\left(1-P(c\mid t)\right)\lVert u_t\rVert^{2}
+\ge u_t\cdot v_c .
+\end{equation}
+因为 \(P(c\mid t)\le 1\)、\(\eta>0\)、\(\lVert u_t\rVert^{2}\ge 0\)，所以内积不会减小；只要 \(P(c\mid t)<1\) 且 \(u_t\ne 0\)，就严格增大。也就是说，真实上下文词的得分（logit）上升、损失下降，与梯度下降的方向一致。
+
+对 \(k\ne c\)，由 (b) 有 \(v_k^{+}=v_k-\eta P(k\mid t)u_t\)，于是
+\begin{equation}
+u_t\cdot v_k^{+}
+=u_t\cdot v_k-\eta P(k\mid t)\lVert u_t\rVert^{2}
+<u_t\cdot v_k ,
+\end{equation}
+即其他词的得分都下降，下降幅度正比于模型当前赋予它的概率 \(P(k\mid t)\)：越是被模型误认为相近的词，被推得越远。因此这一步同时“拉高正确答案”并“压低竞争答案”，是一种对比式（contrastive）更新。
+
+\textbf{对“相似的词向量靠近”的含义。} 一方面，若两个上下文词 \(c_1,c_2\) 经常出现在同一个中心词 \(t\) 的窗口中，它们都会被往 \(u_t\) 的方向拉（步长由各自的 \(P(c_i\mid t)\) 决定），于是与 \(u_t\) 的内积都增大，两个向量也更可能接近；另一方面，当前得分高的“假近邻”会按概率大小被推开，从而抑制虚假相似。需要注意，“靠近”是就内积/余弦而言的局部结论：步长受 \(\eta\) 与 \(\lVert u_t\rVert\) 控制，多步之后 \(P\) 会变化，不能保证单调；但单步结论严格成立。总体上，共享上下文的词获得相近的更新方向，这正是 skip-gram 能把语义相近的词映射到相近位置的原因。
+
+\subsubsection{(iii) 计算代价}
+
+对一个训练对（中心词 \(t\)，上下文词 \(c\)），朴素 softmax 需要：
+
+\begin{enumerate}
+\item \textbf{前向}：计算全部 \(|V|\) 个得分 \(u_t\cdot v_k\)，需 \(|V|d\) 次乘法；再做 softmax 归一化（\(|V|\) 次指数与除法）。
+\item \textbf{对 \(u_t\) 的反向}：\(\partial y/\partial u_t=V^{\top}(\hat{y}-e_c)\)，矩阵—向量乘法需 \(|V|d\) 次乘法。
+\item \textbf{对 \(V\) 的反向}：\(\partial y/\partial V=(\hat{y}-e_c)u_t^{\top}\)，逐行更新需 \(|V|d\) 次乘法（必须遍历整个词表）。
+\end{enumerate}
+
+因此每个训练对的时间复杂度为
+\begin{equation}
+O(|V|d),
+\end{equation}
+乘法次数约为 \(3|V|d\)；若显式保存 \(\partial y/\partial V\)，额外需要 \(O(|V|d)\) 的内存。
+
+代入 \(|V|=5\times 10^{5}\)、\(d=300\)：
+\begin{equation}
+|V|d=5\times 10^{5}\times 300=1.5\times 10^{8},
+\qquad
+3|V|d\approx 4.5\times 10^{8}\ \text{次乘法/训练对}.
+\end{equation}
+语料含 \(10^{8}\) 个训练对时，总乘法次数约为
+\begin{equation}
+4.5\times 10^{8}\times 10^{8}=4.5\times 10^{16},
+\end{equation}
+即约 \(9\times 10^{16}\) 次浮点运算（把一次乘加算作两次运算）。这是极其庞大的开销。
+
+作为对比，负采样每个训练对只涉及 \(K\) 个负例，计算量为 \(O(Kd)\)；取 \(K=5\) 时每对约 \((K+1)d\approx 1.8\times 10^{3}\) 次乘法，比朴素 softmax 少约 \(2.5\times 10^{5}\) 倍（五个数量级），总量从 \(10^{16}\) 量级降到 \(10^{11}\) 量级。这正是 word2vec 采用负采样（或层次 softmax）近似的原因，也是理论部分与编程部分的直接联系。
+
+\end{document}

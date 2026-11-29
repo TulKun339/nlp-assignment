@@ -1,0 +1,38 @@
+# === 系统与编辑器 ===
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# === Python ===
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# === 语料与训练输出 ===
+data/
+output/
+
+# === 词向量文件 ===
+*.bin
+*.vec
+*.npy
+*.kv
+
+# === LaTeX 中间产物 ===
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.blg
+*.bcf
+*.run.xml
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.xdv
+*.nav
+*.snm
+*.vrb

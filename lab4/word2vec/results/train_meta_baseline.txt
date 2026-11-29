@@ -1,0 +1,17 @@
+# 训练元信息
+run=baseline
+commit=20c129af10659f7c50e86e3be406df663beff438
+corpus=data/corpus.txt
+output=output/sg_w5.txt
+size=200
+window=5
+negative=5
+sample=1e-4
+min_count=5
+iter=5
+threads=8
+start=2026-11-29 01:45:57
+end=2026-11-29 01:56:21
+seconds=624
+uname=MSYS_NT-10.0-26300 3.6.10-c770e1b9.x86_64 x86_64
+nproc=32
