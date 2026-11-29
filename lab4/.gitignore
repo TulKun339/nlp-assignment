@@ -13,6 +13,7 @@ venv/
 # === 语料与训练输出 ===
 data/
 output/
+third_party/
 
 # === 词向量文件 ===
 *.bin
