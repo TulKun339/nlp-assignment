@@ -1,0 +1,356 @@
+% =============================================================================
+% 实验五报告：神经机器翻译——读懂、训练并分析一个 Transformer 中译英系统
+%
+% 编译（在 report/ 目录下）： latexmk -xelatex report.tex
+% 图片位于仓库根目录的 figures/ 中，用 \fig{文件名}{宽度}{标题}{标签} 插入。
+% 表格中的数字与 results/ 下的文件一致（results/scores.tsv、results/logs/ 等）。
+% =============================================================================
+\documentclass[11pt, a4paper]{ctexart}
+
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{geometry}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\geometry{margin=2.5cm}
+\captionsetup{font=small}
+\setlist{itemsep=2pt, parsep=0pt, topsep=3pt}
+\graphicspath{{../figures/}}
+
+\lstset{basicstyle=\ttfamily\small, keywordstyle=\color{blue!60!black},
+  commentstyle=\color{gray}, stringstyle=\color{teal!70!black}, frame=single,
+  breaklines=true, columns=fullflexible, keepspaces=true, showstringspaces=false, captionpos=b}
+
+% 插图：\fig{文件名（相对 figures/）}{宽度}{标题}{标签}；图片不存在时显示占位框，方便先写文字
+\newcommand{\fig}[4]{%
+  \begin{figure}[H]
+    \centering
+    \IfFileExists{../figures/#1}{\includegraphics[width=#2]{#1}}{%
+      \fbox{\parbox[c][3cm][c]{#2}{\centering\small 缺图：\texttt{figures/\detokenize{#1}}}}}
+    \caption{#3}
+    \label{#4}
+  \end{figure}}
+
+\title{\bfseries 实验五报告：神经机器翻译}
+\author{姓名：赵振为\qquad 学号：202311581273}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+本实验在 WMT19 中英 30 万句对上从零训练一个 3 层、23.9M 参数的 Transformer，15,000 次更新后在 newstest2019 上取得 BLEU 12.57、chrF 40.85。两项单字段对比实验（post-norm、可学习位置编码）都使测试 BLEU 显著下降（配对 bootstrap，$p=0.003$ 与 $p=0.001$），说明在小数据规模下基线的 pre-norm 与正弦位置编码更合适。解码实验表明 beam=5 已接近饱和，长度惩罚 $\alpha=1.0$ 最优，$\alpha=2.0$ 会因长度归一化导致搜索退化；checkpoint 平均带来 +0.58 BLEU。编程扩展选择采样解码（温度 / top-$k$ / top-$p$），在保证可复现的前提下分析了其 BLEU 与多样性的权衡。
+\end{abstract}
+
+\tableofcontents
+
+% =============================================================================
+\section*{环境与复现}
+\addcontentsline{toc}{section}{环境与复现}
+
+\begin{table}[H]
+  \centering
+  \caption{实验环境}
+  \label{tab:env}
+  \small
+  \begin{tabular}{lp{8cm}}
+    \toprule
+    训练 GPU（本地机器，非课程服务器） & NVIDIA GeForce RTX 4060 Laptop GPU（8 GB，\texttt{nvidia-smi} 编号 0） \\
+    Python / PyTorch / transformers / sacrebleu & 3.11.18 / 2.5.1（CUDA 12.1，bf16）/ 4.57.6 / 2.6.0 \\
+    本地机器 & AMD Ryzen 9 7945HX，Windows 11（NT 10.0.26300） \\
+    SwanLab 项目 & \url{https://swanlab.cn/@Zhaozhenwei99/lab05}（公开） \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{各实验的耗时（与 \texttt{results/logs/} 一致）}
+  \label{tab:time}
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    实验 & 设置 & 耗时 \\
+    \midrule
+    题一 基线训练 & \texttt{configs/lab5.yaml}，15,000 步 & 约 4h12m（3:30:19 + 0:41:30） \\
+    题二 对比实验 1（post-norm） & \texttt{model.pre\_norm=false} & 1h44m \\
+    题二 对比实验 2（learned-pos） & \texttt{model.pos\_encoding=learned} & 1h24m \\
+    题一 基线解码 & beam 5，2,000 句 & 94.0 s \\
+    题二 对比实验解码（每个） & beam 5，2,000 句 & 50.4 s / 46.0 s \\
+    题三 base 解码 & beam 1/5/10，2,000 句 & 21.2--258.0 s \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+本实验全部在本机（Windows 11）完成，没有使用课程 GPU 服务器。所用数据是直接拷贝的 \texttt{data/} 目录而非共享软链接；训练期间发生过一次 cuBLAS 运行时错误，使用 \texttt{--resume runs/lab5/checkpoint\_last.pt} 从第 9000 步续训（续训会重走当时 epoch 的开头，约 900 步重复）。教师提供的 checkpoint 中记录的 \texttt{bin\_dir} 指向不存在的 \texttt{wmt19-3M}，因此题三、题四的 \texttt{nmt.translate} / \texttt{nmt.viz} 均显式传入 \texttt{--tok-dir data/bin/wmt19-300k/tokenizers}。完整复现命令见仓库的 \texttt{README.md}。
+
+% =============================================================================
+\section*{题一：训练基线}
+\addcontentsline{toc}{section}{题一：训练基线}
+
+\paragraph{(a) 设备与耗时。}
+训练使用本地 RTX 4060 Laptop GPU（8 GB），模型 23.9M 参数，显存峰值约 6.3 GB，混合精度 bf16。总耗时约 4 小时 12 分，分为两段：0--9000 步 3:30:19，续训 9000--15000 步 0:41:30。稳态吞吐为 15--17k 目标端 token/s；第一段训练时 GPU 受功耗/温度限制降频，吞吐一度只有约 3.7k token/s，因此总耗时明显长于正常水平。
+
+\fig{curve_lab5.png}{0.9\textwidth}{基线模型的训练损失、验证集困惑度与 greedy BLEU@500}{fig:curve-lab5}
+
+\paragraph{(b) 收敛与过拟合。}
+如图~\ref{fig:curve-lab5}，train loss 从 10.68 降到 3.45，验证集困惑度从 823.3 降到 38.0，验证集前 500 句的 greedy BLEU 从 0.29 升到 11.53，三项指标在整个训练过程中持续改善，最后 5000 步仍有缓慢提升，没有出现平台期。训练损失与验证困惑度同步下降，验证困惑度始终没有回升的迹象，因此没有明显过拟合；这符合“30 万句对只训练约 10 个 epoch、dropout 0.1”的预期，模型仍处于容量与数据都不算充裕的状态。
+
+\paragraph{(c) 测试集结果。}
+newstest2019（2,000 句）上 BLEU 12.57、chrF 40.85、BP 0.836、长度比 0.849，解码耗时 94.0 s。sacreBLEU 2.6.0 的完整输出如下（分数保留一位小数）：
+
+\begin{lstlisting}[caption={基线模型在 newstest2019 上的 sacreBLEU 输出（beam 5，长度惩罚 1.0）}]
+nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0
+BLEU = 12.6 51.5/20.4/9.7/5.0 (BP = 0.836 ratio = 0.849 hyp_len = 68136 ref_len = 80301)
+nrefs:1|case:mixed|eff:yes|nc:6|nw:0|space:no|version:2.6.0
+chrF2 = 40.9
+\end{lstlisting}
+
+测试 BLEU 12.57 与日志中 best valid greedy BLEU@500 11.53 不能直接比较，原因有四点：其一，验证集用 greedy 解码，测试集用 beam=5 + 长度惩罚 1.0，后者通常更高；其二，验证 BLEU 只取前 500 句，样本少、波动大；其三，验证集来自 WMT19 训练数据分布，测试集是 newstest2019 新闻，领域不同；其四，\texttt{checkpoint\_best.pt} 是按验证 BLEU 选出的，验证指标本身带有选点偏差。
+
+% =============================================================================
+\section*{题二：对比实验}
+\addcontentsline{toc}{section}{题二：对比实验}
+
+\subsection*{实验设计与预期}
+\addcontentsline{toc}{subsection}{实验设计与预期}
+
+两项改动都只改一个字段，其余设置（数据、最大 token 数、更新步数、warmup 4000、优化器等）与基线完全一致：
+
+\begin{enumerate}
+  \item \textbf{post-norm}（\texttt{model.pre\_norm=false}）：预期略差。小模型 + 固定 warmup 下，post-norm 的残差恒等路径被 LayerNorm 打断，梯度传播不如 pre-norm 稳定，优化更难\cite{xiong2020layer}。
+  \item \textbf{可学习位置编码}（\texttt{model.pos\_encoding=learned}）：预期与基线相当或略好。位置向量可以直接从数据中学习，理论上能适配中英语序差异；代价是多 256$\times$256$\approx$0.1M 参数，需要更多数据才能训好。
+\end{enumerate}
+
+\subsection*{结果}
+\addcontentsline{toc}{subsection}{结果}
+
+\begin{table}[H]
+  \centering
+  \caption{基线与对比模型（测试集为 newstest2019，beam 5，长度惩罚 1.0；$p$ 为与基线的配对 bootstrap 检验结果）}
+  \label{tab:ablation}
+  \small
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    模型 & 参数量 & 训练耗时 & 最低 valid ppl & BLEU & chrF & $p$ \\
+    \midrule
+    基线（\texttt{lab5}） & 23.9M & 4h12m & 37.96 & 12.57 & 40.85 & -- \\
+    改动 1（post-norm） & 23.9M & 1h44m & 38.10 & 12.00 & 39.66 & 0.003 \\
+    改动 2（learned-pos） & 24.0M & 1h24m & 40.68 & 11.51 & 39.84 & 0.001 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\fig{curve_ablation.png}{0.9\textwidth}{基线与对比模型的验证集曲线}{fig:curve-ablation}
+
+\subsection*{分析}
+\addcontentsline{toc}{subsection}{分析}
+
+两项改动都使测试 BLEU 下降，且配对 bootstrap（1000 次重采样）判定差异显著：post-norm 低 0.57（$p=0.003$），可学习位置编码低 1.06（$p=0.001$）。post-norm 的结果与预期一致：验证困惑度与基线几乎相同（38.10 vs 37.96），说明拟合能力没有变差，但优化过程更不稳定，最终收敛到略差的解。可学习位置编码低于预期：验证困惑度高出 2.6（40.68 vs 37.96），说明在 30 万句对、15,000 步的规模下位置向量训练不充分，正弦编码提供的归纳偏置反而更划算。
+
+表~\ref{tab:ablation} 中的训练耗时不作为效率比较依据：基线那 4 小时是 GPU 降频所致，两个对比实验在正常状态下都约 1.5 小时，三者实际计算量相同。
+
+% =============================================================================
+\section*{题三：解码策略}
+\addcontentsline{toc}{section}{题三：解码策略}
+
+\begin{table}[H]
+  \centering
+  \caption{不同解码设置下的结果（\texttt{base\_avg5.pt}，newstest2019；与 \texttt{results/scores.tsv} 一致）}
+  \label{tab:decode}
+  \small
+  \begin{tabular}{rrrrrrr}
+    \toprule
+    beam & 长度惩罚 $\alpha$ & BLEU & chrF & BP & 长度比 & 耗时 (s) \\
+    \midrule
+    1  & 1.0 & 22.30 & 53.04 & 0.881 & 0.888 & 21.2 \\
+    5  & 1.0 & 23.71 & 54.20 & 0.903 & 0.907 & 135.2 \\
+    10 & 1.0 & 23.68 & 54.04 & 0.896 & 0.901 & 258.0 \\
+    \midrule
+    5  & 0   & 22.84 & 52.99 & 0.859 & 0.868 & 81.0 \\
+    5  & 0.6 & 23.13 & 53.34 & 0.871 & 0.878 & 97.3 \\
+    5  & 2.0 & 15.74 & 53.39 & 1.000 & 1.572 & 194.9 \\
+    5（frozen） & 2.0 & 24.05 & 54.81 & 0.931 & 0.933 & 88.0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{(a) beam 大小。}
+beam 从 1 增到 5，BLEU 提升 1.41（22.30 $\rightarrow$ 23.71）；继续增到 10 反而下降 0.03，耗时却从 135 s 翻倍到 258 s。beam search 用模型对数概率近似“最可能的译文”，但更高概率的候选不一定有更高 BLEU\cite{wu2016google}；在 beam=5 时搜索空间已基本覆盖高质量候选，继续加宽只会引入模型概率略高、实际更差的句子。
+
+\paragraph{(b) 长度惩罚与长度比。}
+$\alpha$ 从 0 增到 0.6、1.0 时 BLEU 单调变好（22.84 $\rightarrow$ 23.13 $\rightarrow$ 23.71），长度比从 0.868 升到 0.907。不对长度归一化时，每个 token 的对数概率都是负数，句子越长总分越低，搜索系统性偏向短译文；这些短译文再被 BLEU 的 brevity penalty 二次惩罚（BP 0.859），所以 BLEU 最差。$\alpha=2.0$ 时长度比膨胀到 1.572（126k vs 80k token）、BP=1.000，但 BLEU 崩到 15.74：长度归一化奖励长句，搜索不肯结束，产生重复和啰嗦的输出。这属于\textbf{搜索/评分函数的错误}，不是模型不会翻译——同一模型在 $\alpha=1.0$ 时有 23.71。frozen 实现在 $\alpha=2.0$ 下反而得到 24.05，是因为已结束的候选仍占着 beam 位置，解码会更早终止，恰好绕开了长度爆炸；它不能证明“frozen 实现更好”，因为实现差异与长度惩罚的影响混在了一起。
+
+\begin{table}[H]
+  \centering
+  \caption{不同模型的比较（beam 5，长度惩罚 1.0）}
+  \label{tab:models}
+  \small
+  \begin{tabular}{lrr}
+    \toprule
+    模型 & BLEU & chrF \\
+    \midrule
+    \texttt{base\_best.pt} & 23.13 & 53.76 \\
+    \texttt{base\_avg5.pt} & 23.71 & 54.20 \\
+    \texttt{small3M\_avg5.pt} & 18.16 & 48.70 \\
+    你的基线（\texttt{lab5}） & 12.57 & 40.85 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{(c) checkpoint 平均、模型规模与数据规模。}
+最后 5 个 checkpoint 的权重平均把 BLEU 从 23.13 提到 23.71（+0.58），并且高于其中任一 checkpoint 记录的 best valid BLEU。平均相当于在参数空间做一次简单的集成，平滑了 SGD 的噪声，使模型落在更平坦的极小值附近，泛化更好。规模方面：同为 3M 句对，6 层 512 维的 base（23.71）比 3 层 256 维的 small（18.16）高 5.55；同为 23.9M 参数的 small 架构，3M 句对比 300k 句对高 5.59（18.16 vs 12.57）。在本实验的规模区间内，模型容量与数据量的贡献大致相当，二者都远大于题二两项结构改动带来的差异。
+
+% =============================================================================
+\section*{题四：注意力可视化与错误分析}
+\addcontentsline{toc}{section}{题四：注意力可视化与错误分析}
+
+\subsection*{\texttt{--avg-heads} 的实现}
+\addcontentsline{toc}{subsection}{\texttt{--avg-heads} 的实现}
+
+\texttt{nmt/viz.py} 中保存的注意力张量形状为 $(B, h, T, S)$（batch、头数、query 位置、key 位置）。新增的 \texttt{--avg-heads} 取第 0 个样本后对头维求平均，再交给统一的绘图函数；不传该参数时仍按原来的方式为每个头画一张子图：
+
+\begin{lstlisting}[language=Python, caption={\texttt{nmt/viz.py} 中头平均的实现}]
+if args.avg_heads:
+    plot_avg(enc.self_attn.attn[0].mean(0), src_lab, src_lab, ..., out / "enc_self_avg.png")
+    plot_avg(dec.self_attn.attn[0].mean(0), tgt_out, tgt_in, ..., out / "dec_self_avg.png")
+    plot_avg(dec.src_attn.attn[0].mean(0), tgt_out, src_lab, ..., out / "dec_cross_avg.png")
+else:
+    plot_heads(...)  # 每个头一张子图
+\end{lstlisting}
+
+由于每个 query 行在所有 key 上的权重和为 1，对头求平均后仍然是合法的注意力分布，可以直接理解为“所有头合起来的总对齐”。
+
+\subsection*{热力图分析}
+\addcontentsline{toc}{subsection}{热力图分析}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \IfFileExists{../figures/attn_cat/dec_cross_avg.png}{\includegraphics[width=\textwidth]{attn_cat/dec_cross_avg.png}}{\fbox{\parbox[c][3cm][c]{0.9\textwidth}{\centering\small 缺图}}}
+    \caption{黑猫坐在红色的地毯上。}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \IfFileExists{../figures/attn_future/dec_cross_avg.png}{\includegraphics[width=\textwidth]{attn_future/dec_cross_avg.png}}{\fbox{\parbox[c][3cm][c]{0.9\textwidth}{\centering\small 缺图}}}
+    \caption{她还没有对自己的未来做出重要的决定。}
+  \end{subfigure}
+  \caption{\texttt{base\_best.pt} 最后一层 cross-attention（头平均）}
+  \label{fig:attn}
+\end{figure}
+
+\fig{attn_future/dec_cross.png}{0.9\textwidth}{例 2 最后一层 cross-attention 的各个头（\texttt{nmt.viz} 不加 \texttt{--avg-heads} 的输出）}{fig:attn-heads}
+
+\fig{attn_custom/dec_cross_avg.png}{0.7\textwidth}{自选例 3“人工智能正在改变翻译行业。”最后一层 cross-attention（头平均）}{fig:attn-custom}
+
+\fig{attn_cat_layer0/dec_cross_avg.png}{0.7\textwidth}{例 1 第一层 cross-attention（头平均），用于与最后一层对比}{fig:attn-layer0}
+
+图~\ref{fig:attn} 中，头平均后的注意力呈现明显的词级对齐：例 1 的 “cat” 主要看“猫”、“sat” 看“坐”、“red” 看“红”、“carpet” 看“地毯”。偏离对角线的部分主要来自两类现象：一是中英语序差异，如“红色的地毯”译成 “red carpet” 时修饰语顺序变化，注意力在“红”和“地毯”之间来回跳；二是中文按字切分，一个英文词往往对应相邻的两三列汉字。例 2 的 cross-attention 在 “future” 附近明显集中到“未来”，说明模型学到了名词短语的对齐。
+
+图~\ref{fig:attn-heads} 的单头图与图~\ref{fig:attn} 的头平均形成对比：不同头分工明显，有的头严格沿对角线对齐，有的头关注句末或标点，有的头几乎均匀分布；头平均把多种模式叠加，因此更平滑、更像“总体对齐”，但会掩盖个别头的专门行为。图~\ref{fig:attn-layer0} 与图~\ref{fig:attn} 对比可见，第一层的注意力更偏局部和词面匹配，最后一层更分散、更抽象，这与“低层学词法、高层学语义”的常见观察一致。例 3 中 “Artificial intelligence” 与“人工智能”、“translation” 与“翻译”的对齐同样清晰。
+
+\subsection*{错误分析}
+\addcontentsline{toc}{subsection}{错误分析}
+
+\begin{table}[H]
+  \centering
+  \caption{30 句随机样本（随机种子 1）的错误分类}
+  \label{tab:errors}
+  \small
+  \begin{tabular}{p{2.6cm}rrp{7.6cm}}
+    \toprule
+    错误类型 & base & lab5 & 典型例子（源句 / 译文 / 参考译文） \\
+    \midrule
+    漏译 & 1 & 4 & 澳中两国 $\rightarrow$ lab5 只译 “the two countries”（漏掉“澳中”） \\
+    重复 / 过译 & 2 & 5 & base 句尾重复 “(Agencies)” 十余次；lab5 “Hong Kong National Day Day Day” \\
+    错译 & 6 & 25 & 英烈 $\rightarrow$ “Eritrea”（base）；出入口 $\rightarrow$ “the exports”（lab5） \\
+    专有名词 & 6 & 9 & 乌镇 $\rightarrow$ “Ulu”（base）；三峡 $\rightarrow$ “Yangtze River Delta”（lab5） \\
+    数字与单位 & 0 & 6 & 26 亿美元 $\rightarrow$ “\$26 billion per day”（lab5，应为 \$2.6 billion） \\
+    语序 / 语法 & 2 & 7 & lab5 把“英烈是民族的脊梁”译成 “the English is a nation's back” \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+30 句样本中，base 有 12 句存在至少一处错误，lab5 约 25 句。大模型上明显减少的是句子结构错误、漏译和语义错译：base 能稳定输出完整句子，lab5 在长句上经常丢掉从句、重复词或把整段语义译偏。两者都仍然存在的问题是专有名词和数字单位：base 也会把“英烈”译成 Eritrea、把“农发行”译成 IFAD、把“乌镇”译成 Ulu；lab5 则会把“三峡”译成长江三角洲、把 2.6 billion 写成 26 billion。可能的原因是：专有名词在训练数据中出现频率低、音译/意译不稳定，数字与单位需要跨语言的数量级和格式对齐，而模型主要依赖词面相似性。lab5 的错误更严重，说明 30 万句对 + 小模型容量不足以覆盖这些长尾现象。
+
+% =============================================================================
+\section*{题五：编程扩展（B. 采样解码）}
+\addcontentsline{toc}{section}{题五：编程扩展}
+
+\paragraph{实现思路。}
+在 \texttt{nmt/decode.py} 中新增 \texttt{sample\_decode()}：解码器每步输出词表上的对数概率，先除以温度 $T$ 缩放分布；若设置了 top-$k$，只保留概率最高的 $k$ 个 token；若设置了 top-$p$，按概率降序累加，只保留“累积概率刚跨过 $p$”的最小集合（nucleus sampling\cite{holtzman2020curious}）；过滤后重新归一化，用 \texttt{torch.multinomial} 采样。继续屏蔽 \texttt{<pad>}/\texttt{<bos>}，生成 \texttt{<eos>} 后该句后续位置填 \texttt{<pad>}，所有句子结束后提前停止。
+
+\begin{lstlisting}[language=Python, caption={\texttt{sample\_decode()} 的核心循环}]
+for step in range(1, int(limit.max()) + 1):
+    lp = _step_log_probs(model, memory, src_mask, ys, pad, bos, eos)  # (B, V)
+    probs = (lp / temperature).exp()
+    probs = _filter_top_k_top_p(probs, top_k, top_p)                  # 过滤 + 归一化
+    nxt = torch.multinomial(probs, 1, generator=generator).squeeze(1)
+    nxt = nxt.masked_fill(finished, pad)                              # 已结束的句子填 pad
+    ys = torch.cat([ys, nxt[:, None]], dim=1)
+    finished |= (nxt == eos) | (step >= limit)
+    if finished.all():
+        break
+\end{lstlisting}
+
+\texttt{nmt/translate.py} 新增 \texttt{--top-k}、\texttt{--top-p}、\texttt{--temperature}、\texttt{--seed}：任一采样参数启用时强制 \texttt{--beam 1}，\texttt{--temperature 0} 等价于 greedy；\texttt{--seed} 固定随机数生成器，使结果可复现。
+
+\paragraph{正确性验证。}
+开发阶段用单元测试检查了过滤逻辑：top-$k$ 只保留概率最高的 $k$ 个 token，top-$p$ 保留累积概率刚达到阈值的最小集合（含跨过阈值的 token），两者组合、重新归一化、无过滤时保持原分布均符合预期。可复现性方面，相同 \texttt{--seed} 两次运行同一输入，译文与 BLEU 完全一致（已验证 5 句的冒烟测试）。
+
+\paragraph{结果与讨论。}
+用 \texttt{base\_avg5.pt} 在 newstest2019 上对比（beam 1，\texttt{--seed 1}）：
+
+\begin{table}[H]
+  \centering
+  \caption{采样解码与 greedy 的对比（\texttt{base\_avg5.pt}，beam 1）}
+  \label{tab:sampling}
+  \small
+  \begin{tabular}{lrrrrr}
+    \toprule
+    解码设置 & BLEU & chrF & BP & 长度比 & 耗时 (s) \\
+    \midrule
+    greedy & 22.30 & 53.04 & 0.881 & 0.888 & 21.2 \\
+    top-$k$ 10 & 13.25 & 45.20 & 0.859 & 0.868 & 23.8 \\
+    top-$k$ 50 & 11.92 & 43.10 & 0.861 & 0.870 & 23.4 \\
+    top-$p$ 0.9 & 10.82 & 40.41 & 0.844 & 0.855 & 28.3 \\
+    top-$p$ 0.9 + 温度 0.7 & 16.76 & 48.22 & 0.871 & 0.879 & 26.5 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+采样以 BLEU 换多样性：温度 1.0 时 BLEU 从 22.30 掉到 10--13。该模型的输出分布很尖，一步采样到低概率 token 后错误会沿前缀累积。降温有效，$T=0.7$ 把 BLEU 拉回 16.76，但仍低于 greedy——只要保留随机性，就必然偏离每步的 argmax。top-$k$ 比 top-$p$ 稳：top-$p=0.9$ 在长尾分布上保留更多候选，随机性更大、BLEU 更低（10.82 vs top-$k$ 50 的 11.92），而 top-$k$ 的候选数固定、更容易控制。总体上，采样适合需要多样性的场景（生成多个候选、数据增强、交互式改写），追求翻译指标最优仍然应当使用 beam search。
+
+% =============================================================================
+\section*{总结}
+\addcontentsline{toc}{section}{总结}
+
+\begin{enumerate}
+  \item 在 30 万句对、单张消费级显卡上，3 层 Transformer 即可训到可用水平（BLEU 12.57），且在整个训练过程中没有过拟合；继续增加数据或模型规模是最有效的提升方向（题三中约 +5.6 BLEU）。
+  \item 两项结构改动（post-norm、可学习位置编码）都显著变差。小数据、小模型场景下，pre-norm 与正弦位置编码的归纳偏置更重要，不能照搬大模型的经验。
+  \item 解码策略对结果影响很大：beam 从 1 到 5 提升 1.4 BLEU，长度惩罚选错会让 BLEU 掉 8 分；解码参数需要和模型、指标一起调。
+  \item 实验过程中遇到 GPU 降频、cuBLAS 运行时错误和训练日志覆盖等问题。分别通过记录分段耗时、用 \texttt{--resume} 续训、统一用 \texttt{Tee-Object -Append} 保存日志解决；这也说明保存 checkpoint 与完整日志的重要性。
+\end{enumerate}
+
+% =============================================================================
+\section*{附录：AI 工具使用说明}
+\addcontentsline{toc}{section}{附录：AI 工具使用说明}
+
+本实验使用了 Trae AI 编程助手，主要用于：代码理解与实现建议（采样解码、绘图脚本）、调试报错（cuBLAS 错误、PowerShell 参数传递）、整理实验结果与排版报告。所有训练、评测命令均由本人运行，表格中的数字均来自本人机器上的日志与 \texttt{results/scores.tsv}，并经核对。
+
+AI 给出的内容并非全部正确，例如：给出的 PowerShell 变量写法把 \texttt{--tok-dir data/...} 当成一个参数传给 Python，导致 \texttt{nmt.viz} 报 \texttt{unrecognized arguments}，改为把参数分开传递后解决；报告模板引用的注意力图文件名是 \texttt{cross\_avg.png}，与实际输出 \texttt{dec\_cross\_avg.png} 不一致，按实际文件名修正后才正确插图。这些错误都是通过实际运行、查看报错与输出发现的。
+
+\bibliographystyle{plain}
+{\small\bibliography{refs}}
+\nocite{vaswani2017attention, rush2018annotated, post2018call}
+
+\end{document}

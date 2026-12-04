@@ -1,0 +1,25 @@
+# 不带斜杠：data 是软链接时也能忽略（data/ 只匹配目录）
+/data
+# 训练输出与日志只忽略仓库根目录下的（results/logs/ 需要提交）
+/runs/
+__pycache__/
+*.pyc
+.DS_Store
+.pytest_cache/
+/logs/
+/swanlog/
+*.pt
+# LaTeX 中间产物（报告目录）
+*.aux
+*.toc
+*.out
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+report/*.log
+docs/*.log
+# 教师导出的学生版样例代码（scripts/make_release.sh）
+/release/

@@ -1,0 +1,51 @@
+{
+  "data": {
+    "bin_dir": "data/bin/wmt19-300k",
+    "max_tokens": 8192,
+    "num_workers": 4
+  },
+  "model": {
+    "N": 3,
+    "d_model": 256,
+    "d_ff": 1024,
+    "h": 4,
+    "dropout": 0.1,
+    "pre_norm": true,
+    "layernorm": "torch",
+    "pos_encoding": "learned",
+    "max_len": 256,
+    "use_sdpa": true,
+    "tie_tgt_embed": true
+  },
+  "train": {
+    "out_dir": "runs/lab5_learnedpos",
+    "seed": 1,
+    "max_updates": 15000,
+    "max_epochs": 100,
+    "update_freq": 1,
+    "lr_factor": 1.0,
+    "warmup": 4000,
+    "betas": [
+      0.9,
+      0.98
+    ],
+    "eps": 1e-09,
+    "label_smoothing": 0.1,
+    "loss_impl": "torch",
+    "clip_norm": 1.0,
+    "amp": "auto",
+    "compile": false,
+    "log_every": 100,
+    "valid_every": 1000,
+    "valid_bleu_n": 500,
+    "keep_last": 3
+  },
+  "swanlab": {
+    "mode": "online",
+    "workspace": null,
+    "project": "lab05",
+    "public": true,
+    "group": 202311581273,
+    "log_dir": "swanlog"
+  }
+}

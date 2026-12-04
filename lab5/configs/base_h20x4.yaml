@@ -1,0 +1,51 @@
+# Transformer-base，中 -> 英（WMT19），4 × H20（141GB，bf16）版本。由 configs/base.yaml 修改而来：
+#   * 显存大：max_tokens 6144 -> 16384（每卡），4 卡 × 16384 × 1 ≈ 6.5 万 token / 次更新（cs66 单卡约 2.5 万）
+#   * batch 约为 2.6 倍：学习率按平方根缩放，lr_factor 1.0 -> 1.5（峰值约 1.05e-3）
+#   * 总训练 token 数与 configs/base.yaml（单卡约 2.5 万 token × 10 万步）相当：max_updates 100000 -> 40000
+# 启动（4 卡）：torchrun --standalone --nproc_per_node=4 -m nmt.train --config configs/base_h20x4.yaml
+# 每次参数更新的有效 batch ≈ max_tokens × update_freq × GPU 数（按 padding 后的 token 数计）。
+# 任一字段都可以在命令行用 --set 覆盖，如 --set train.update_freq=4 model.pre_norm=false
+data:
+  bin_dir: data/bin/wmt19-3M   # binarize.py 的输出目录（含 tokenizers/ 与 meta.json）
+  max_tokens: 16384         # 每张卡每个 micro-batch 的 token 上限（H20 141GB）
+  num_workers: 4            # DataLoader 的 worker 进程数
+
+model:
+  N: 6                      # 编码器 / 解码器层数
+  d_model: 512
+  d_ff: 2048
+  h: 8                      # 注意力头数
+  dropout: 0.1
+  pre_norm: true            # notebook 用 pre-norm；false = 原论文的 post-norm
+  layernorm: torch          # torch | annotated（notebook 中手写的 LayerNorm）
+  pos_encoding: sinusoidal  # sinusoidal | learned
+  max_len: 256              # 位置编码支持的最大长度，应不小于 binarize.py 的 --max-len
+  use_sdpa: true            # 用 F.scaled_dot_product_attention；保存注意力权重（可视化）时自动关闭
+  tie_tgt_embed: true       # 目标端 embedding 与输出层共享权重
+
+train:
+  out_dir: runs/base_h20x4
+  seed: 1
+  max_updates: 40000        # 训练的总更新步数（先达到 max_updates 或 max_epochs 都会停止）
+  max_epochs: 100
+  update_freq: 1            # 不做梯度累积：4 卡 × 16384 ≈ 6.5 万 token / 次更新
+  lr_factor: 1.5            # Noam：lr = factor · d_model^-0.5 · min(step^-0.5, step · warmup^-1.5)
+  warmup: 4000              # 学习率线性升温的步数，峰值 lr ≈ factor · d_model^-0.5 · warmup^-0.5 ≈ 1.05e-3
+  betas: [0.9, 0.98]        # Adam 参数，与论文相同
+  eps: 1.0e-9
+  label_smoothing: 0.1
+  loss_impl: torch          # torch | annotated（notebook 中基于 KLDiv 的 LabelSmoothing）
+  clip_norm: 1.0            # 梯度裁剪阈值；0 = 不裁剪
+  amp: auto                 # auto | bf16 | fp16 | none（auto：2080 Ti 上用 fp16，A100 / 4090 上用 bf16）
+  compile: false            # torch.compile（首次运行需要额外的编译时间，默认关闭）
+  log_every: 100            # 每多少步打印一次训练日志
+  valid_every: 1000         # 每多少步验证并保存一次 checkpoint
+  valid_bleu_n: 500         # 验证时只对前 N 句做 greedy 解码算 BLEU（全量太慢）
+  keep_last: 5              # 保留最近几个 checkpoint_<step>.pt
+
+swanlab:                    # 实验管理（nmt/tracking.py）；实验名默认取 train.out_dir 的目录名
+  mode: online              # online（同步到 swanlab.cn，需先 swanlab login）| offline | local | disabled
+  workspace: yangtianlin    # 教师的实验记在 https://swanlab.cn/@yangtianlin/lab05；学生请用 configs/lab5.yaml（个人空间）
+  project: lab05
+  group: null               # 实验名前缀与分组；null 时实验名就是输出目录名（如 base）
+  log_dir: swanlog          # 本地日志目录（offline / local 模式，以及 online 模式的本地备份）

@@ -1,0 +1,49 @@
+# 实验五的学生基线配置：small 模型（约 24M 参数）+ 30 万句对（data/bin/wmt19-300k）。
+# 在一张 2080 Ti 上约 26 分钟（15000 次更新）。对比实验请在此基础上只改一个字段，例如：
+#   python -m nmt.train --config configs/lab5.yaml --set model.pre_norm=false train.out_dir=runs/lab5_postln
+# 字段含义见 configs/base.yaml。开始训练前先把最后的 swanlab.group 改成你的学号。
+data:
+  bin_dir: data/bin/wmt19-300k
+  max_tokens: 8192          # 每个 micro-batch 约 5.9k 个目标 token；显存约 6.5G
+  num_workers: 4
+
+model:
+  N: 3
+  d_model: 256
+  d_ff: 1024
+  h: 4
+  dropout: 0.1
+  pre_norm: true
+  layernorm: torch
+  pos_encoding: sinusoidal
+  max_len: 256
+  use_sdpa: true
+  tie_tgt_embed: true
+
+train:
+  out_dir: runs/lab5
+  seed: 1
+  max_updates: 15000        # 30 万句对约 1440 个 batch / epoch，15000 步约 10 个 epoch
+  max_epochs: 100
+  update_freq: 1
+  lr_factor: 1.0
+  warmup: 4000
+  betas: [0.9, 0.98]
+  eps: 1.0e-9
+  label_smoothing: 0.1
+  loss_impl: torch
+  clip_norm: 1.0
+  amp: auto
+  compile: false
+  log_every: 100
+  valid_every: 1000
+  valid_bleu_n: 500
+  keep_last: 3
+
+swanlab:                    # 实验管理（nmt/tracking.py）；实验名默认取 train.out_dir 的目录名
+  mode: online              # online（同步到 swanlab.cn，需先 swanlab login）| offline | local | disabled
+  workspace: null           # 记在你自己的个人空间：https://swanlab.cn/@<你的用户名>/lab05
+  project: lab05
+  public: true              # 新建的项目设为公开，助教凭链接查看；已存在的私有项目请在网页上改为公开
+  group: 202311581273
+  log_dir: swanlog          # 本地日志目录（offline / local 模式，以及 online 模式的本地备份）

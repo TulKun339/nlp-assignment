@@ -1,0 +1,48 @@
+# 小模型：用于调试、冒烟测试，或在小规模数据（news-commentary 量级，约 30 万句对）上实验。
+# 约 24M 参数，单张 2080 Ti 即可训练。字段含义见 configs/base.yaml。
+# 默认数据为 30 万句对的随机子集 wmt19-300k（从 data/clean_3M 中随机采样后 binarize 得到）；
+# 也可以用 3M 数据：--set data.bin_dir=data/bin/wmt19-3M。实验五的学生基线见 configs/lab5.yaml。
+data:
+  bin_dir: data/bin/wmt19-300k
+  max_tokens: 8192
+  num_workers: 4
+
+model:
+  N: 3
+  d_model: 256
+  d_ff: 1024
+  h: 4
+  dropout: 0.1
+  pre_norm: true
+  layernorm: torch
+  pos_encoding: sinusoidal
+  max_len: 256
+  use_sdpa: true
+  tie_tgt_embed: true
+
+train:
+  out_dir: runs/small
+  seed: 1
+  max_updates: 30000
+  max_epochs: 100
+  update_freq: 1
+  lr_factor: 1.0
+  warmup: 4000
+  betas: [0.9, 0.98]
+  eps: 1.0e-9
+  label_smoothing: 0.1
+  loss_impl: torch
+  clip_norm: 1.0
+  amp: auto
+  compile: false
+  log_every: 100
+  valid_every: 1000
+  valid_bleu_n: 500
+  keep_last: 3
+
+swanlab:                    # 实验管理（nmt/tracking.py）；实验名默认取 train.out_dir 的目录名
+  mode: online              # online（同步到 swanlab.cn，需先 swanlab login）| offline | local | disabled
+  workspace: yangtianlin    # 教师的实验记在 https://swanlab.cn/@yangtianlin/lab05；学生请用 configs/lab5.yaml（个人空间）
+  project: lab05
+  group: null               # 实验名前缀与分组；null 时实验名就是输出目录名（如 base）
+  log_dir: swanlog          # 本地日志目录（offline / local 模式，以及 online 模式的本地备份）

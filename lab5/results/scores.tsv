@@ -1,0 +1,17 @@
+model	ckpt	beam	len_penalty	BLEU	chrF	BP	ratio	seconds
+lab5	runs/lab5/checkpoint_best.pt	5	1.0	12.57	40.85	0.836	0.849	94.0
+lab5_postln	runs/lab5_postln/checkpoint_best.pt	5	1.0	12.00	39.66	0.809	0.825	50.4
+lab5_learnedpos	runs/lab5_learnedpos/checkpoint_best.pt	5	1.0	11.51	39.84	0.869	0.877	46.0
+base_avg5	ckpt/base_avg5.pt	1	1.0	22.30	53.04	0.881	0.888	21.2
+base_avg5	ckpt/base_avg5.pt	5	1.0	23.71	54.20	0.903	0.907	135.2
+base_avg5	ckpt/base_avg5.pt	10	1.0	23.68	54.04	0.896	0.901	258.0
+base_avg5	ckpt/base_avg5.pt	5	0.0	22.84	52.99	0.859	0.868	81.0
+base_avg5	ckpt/base_avg5.pt	5	0.6	23.13	53.34	0.871	0.878	97.3
+base_avg5	ckpt/base_avg5.pt	5	2.0	15.74	53.39	1.000	1.572	194.9
+base_avg5_frozen	ckpt/base_avg5.pt	5	2.0	24.05	54.81	0.931	0.933	88.0
+base_best	ckpt/base_best.pt	5	1.0	23.13	53.76	0.903	0.908	144.4
+small3M_avg5	ckpt/small3M_avg5.pt	5	1.0	18.16	48.70	0.859	0.868	82.1
+base_avg5_topk10	ckpt/base_avg5.pt	1	1.0	13.25	45.20	0.859	0.868	23.8
+base_avg5_topk50	ckpt/base_avg5.pt	1	1.0	11.92	43.10	0.861	0.870	23.4
+base_avg5_topp0.9	ckpt/base_avg5.pt	1	1.0	10.82	40.41	0.844	0.855	28.3
+base_avg5_t0.7_topp0.9	ckpt/base_avg5.pt	1	1.0	16.76	48.22	0.871	0.879	26.5

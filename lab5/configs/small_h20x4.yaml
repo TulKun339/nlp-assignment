@@ -1,0 +1,50 @@
+# 小模型（约 24M 参数），3M 数据，4 × H20（bf16）版本，与 configs/base_h20x4.yaml 的 batch 与步数相同，用于对比模型规模。
+# 由 configs/small.yaml 修改而来：
+#   * 数据 wmt19-300k -> wmt19-3M；max_tokens 8192 -> 16384（每卡），4 卡 × 16384 × 1 ≈ 6.5 万 token / 次更新
+#   * max_updates 30000 -> 40000；keep_last 3 -> 5（便于平均最后 5 个 checkpoint）
+#   * lr_factor 保持 1.0：曾用 1.5（与 base_h20x4 相同），d_model=256 时峰值 lr 约 1.5e-3，约 3.6 万步后梯度范数上升、loss 回升
+# 启动（4 卡）：torchrun --standalone --nproc_per_node=4 -m nmt.train --config configs/small_h20x4.yaml
+data:
+  bin_dir: data/bin/wmt19-3M
+  max_tokens: 16384
+  num_workers: 4
+
+model:
+  N: 3
+  d_model: 256
+  d_ff: 1024
+  h: 4
+  dropout: 0.1
+  pre_norm: true
+  layernorm: torch
+  pos_encoding: sinusoidal
+  max_len: 256
+  use_sdpa: true
+  tie_tgt_embed: true
+
+train:
+  out_dir: runs/small_h20x4
+  seed: 1
+  max_updates: 40000
+  max_epochs: 100
+  update_freq: 1
+  lr_factor: 1.0
+  warmup: 4000
+  betas: [0.9, 0.98]
+  eps: 1.0e-9
+  label_smoothing: 0.1
+  loss_impl: torch
+  clip_norm: 1.0
+  amp: auto
+  compile: false
+  log_every: 100
+  valid_every: 1000
+  valid_bleu_n: 500
+  keep_last: 5
+
+swanlab:                    # 实验管理（nmt/tracking.py）；实验名默认取 train.out_dir 的目录名
+  mode: online              # online（同步到 swanlab.cn，需先 swanlab login）| offline | local | disabled
+  workspace: yangtianlin    # 教师的实验记在 https://swanlab.cn/@yangtianlin/lab05；学生请用 configs/lab5.yaml（个人空间）
+  project: lab05
+  group: null               # 实验名前缀与分组；null 时实验名就是输出目录名（如 base）
+  log_dir: swanlog          # 本地日志目录（offline / local 模式，以及 online 模式的本地备份）
